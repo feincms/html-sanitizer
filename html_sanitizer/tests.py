@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import time
 from unittest import TestCase
 
@@ -902,3 +904,14 @@ git commit
                 # Four times the input should take around four times as long,
                 # not sixteen times.
                 self.assertLess(large, 10 * small)
+
+
+class CommandLineTestCase(TestCase):
+    def test_stdin_prints_text(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "html_sanitizer"],
+            input=b"<b>x</b>",
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.strip(), b"<strong>x</strong>")
