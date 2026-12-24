@@ -2,6 +2,12 @@
 Change log
 ==========
 
+Next version
+============
+
+- Fixed ``python -m html_sanitizer`` printing a bytes representation
+  (``b'...'``) when reading from standard input.
+
 2.8 (2026-11-26)
 ================
 
