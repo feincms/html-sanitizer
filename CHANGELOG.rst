@@ -14,6 +14,8 @@ Next version
   ``<wbr>`` tags. Elements nested more than 255 levels deep now raise a
   ``ValueError`` instead. Note that ``wbr`` has to be added to ``empty``
   if you allow it.
+- Fixed everything following a stray ``</body>`` or ``</html>`` end tag being
+  dropped.
 
 2.8 (2026-11-26)
 ================

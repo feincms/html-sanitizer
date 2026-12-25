@@ -522,6 +522,10 @@ class Sanitizer:
         else:
             html = unicodedata.normalize("NFKC", html)
 
+        # libxml2 drops everything following a stray </body> or </html>. Rename
+        # those end tags so that they are ignored.
+        html = re.sub(r"</(?=(?:body|html)[\s/>])", "</x-", html, flags=re.IGNORECASE)
+
         # libxml2 does not know that wbr is a void element and nests everything
         # following it inside
         html = re.sub(r"<wbr\s*/?>", r"\g<0></wbr>", html, flags=re.IGNORECASE)
@@ -695,7 +699,9 @@ class Sanitizer:
             host_whitelist=self.embedded_hosts,
         )
 
-        html = lxml.html.tostring(doc, encoding="unicode")
+        # Whitespace following the wrapping element (e.g. after an additional
+        # </div> in the input) would prevent removing its end tag below.
+        html = lxml.html.tostring(doc, encoding="unicode", with_tail=False)
 
         # add a space before the closing slash in empty tags
         html = re.sub(r"<([^/>]+)/>", r"<\1 />", html)

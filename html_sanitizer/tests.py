@@ -424,6 +424,33 @@ class SanitizerTestCase(TestCase):
             sanitizer=sanitizer,
         )
 
+    def test_stray_body_and_html_end_tags(self):
+        self.run_tests(
+            [
+                ("<p>a</p></body><p>b</p>", "<p>a</p><p>b</p>"),
+                ("<p>a</p></html><p>b</p>", "<p>a</p><p>b</p>"),
+                ("a</BODY >b</html\n>c", "abc"),
+                ("<html><body><p>a</p></body></html>", "<p>a</p>"),
+                ("<p>a</p></div></body>\n", "<p>a</p>"),
+                # Content following the end tags is still sanitized
+                (
+                    (
+                        '</body><script>alert(1)</script></html><p onclick="alert(2)">b</p>'
+                        '</body><a href="javascript:alert(3)">c</a><img src="x">'
+                    ),
+                    '<p>b</p><a href="#">c</a>',
+                ),
+            ]
+        )
+
+        # Renaming the end tags must not produce new markup
+        for html in (
+            "</</body>body><</html>script>alert(1)</script>",
+            "<</body>script>alert(1)<</html>/script>",
+            "<!--</body>--><script>alert(1)</script>",
+        ):
+            self.assertNotIn("<script", Sanitizer().sanitize(html))
+
     def test_deeply_nested_elements(self):
         self.run_tests(
             [
