@@ -424,6 +424,41 @@ class SanitizerTestCase(TestCase):
             sanitizer=sanitizer,
         )
 
+    def test_deeply_nested_elements(self):
+        self.run_tests(
+            [
+                (
+                    "<span>" * 255 + "deep" + "</span>" * 255 + "<p>after</p>",
+                    "deep<p>after</p>",
+                ),
+            ]
+        )
+
+        # Deeper nesting raises an exception instead of losing content
+        for html in ("<span>" * 256 + "deep", "<b>" * 100000 + "deep"):
+            with self.assertRaisesRegex(ValueError, "nested more than 255"):
+                Sanitizer().sanitize(html)
+
+    def test_many_wbr_tags(self):
+        self.run_tests([("a<wbr>b<WBR />" * 500 + "<p>c</p>", "ab" * 500 + "<p>c</p>")])
+
+    def test_large_documents(self):
+        large = "y" * 11_000_000
+        entries = [
+            (large + "<p>after</p>", large + "<p>after</p>"),
+            (
+                (
+                    f'<a title="{large}" onclick="alert(1)" href="javascript:alert(1)">x</a>'
+                    "<script>alert(1)</script><p>after</p>"
+                ),
+                f'<a title="{large}" href="#">x</a><p>after</p>',
+            ),
+            (f"<!--{large}--><p>after</p>", "<p>after</p>"),
+        ]
+        for before, after in entries:
+            # Not assertEqual, the failure message would be huge
+            self.assertTrue(Sanitizer().sanitize(before) == after)
+
     def test_keep_consecutive_br_tags(self):
         sanitizer = Sanitizer({"whitespace": set(), "separate": {"br"}})
         self.run_tests(

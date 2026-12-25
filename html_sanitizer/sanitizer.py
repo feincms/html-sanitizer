@@ -237,6 +237,38 @@ CLEANER_TAGS = [
 ]
 
 
+# libxml2's default limit. Sanitizing takes time proportional to the nesting depth
+# for each element, so don't raise it.
+MAX_NESTING_DEPTH = 255
+
+
+class NestingDepthError(ValueError):
+    pass
+
+
+class NestingDepthGuard:
+    """
+    Parser target which aborts parsing as soon as elements are nested too deeply
+    """
+
+    def __init__(self):
+        # The html, body and wrapping div elements do not count
+        self.remaining = MAX_NESTING_DEPTH + 3
+
+    def start(self, tag, attrib):
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise NestingDepthError(
+                f"Elements are nested more than {MAX_NESTING_DEPTH} levels deep"
+            )
+
+    def end(self, tag):
+        self.remaining += 1
+
+    def close(self):
+        pass
+
+
 def coerce_to_set(value):
     if isinstance(value, set):
         return value
@@ -490,10 +522,21 @@ class Sanitizer:
         else:
             html = unicodedata.normalize("NFKC", html)
 
+        # libxml2 does not know that wbr is a void element and nests everything
+        # following it inside
+        html = re.sub(r"<wbr\s*/?>", r"\g<0></wbr>", html, flags=re.IGNORECASE)
+
         html = "<div>%s</div>" % html
         try:
-            doc = lxml.html.fromstring(html)
+            # libxml2 silently truncates large documents unless huge_tree is
+            # set. That also lifts the nesting depth limit, so check it first.
+            guard = etree.HTMLParser(target=NestingDepthGuard(), huge_tree=True)
+            etree.fromstring(html, parser=guard)
+            parser = lxml.html.HTMLParser(huge_tree=True)
+            doc = lxml.html.fromstring(html, parser=parser)
             lxml.html.tostring(doc, encoding="utf-8")
+        except NestingDepthError:
+            raise
         except Exception:  # noqa: BLE001 -- we could and maybe should be more specific
             from lxml.html import soupparser  # noqa: PLC0415
 

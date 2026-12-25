@@ -9,6 +9,11 @@ Next version
   (``b'...'``) when reading from standard input.
 - Fixed adjacent void and embedded elements such as two ``<img>`` or
   ``<iframe>`` elements being merged, which only kept the first one.
+- Fixed content being silently lost when running into the parser limits of
+  libxml2, for example with long attribute values, long texts or many
+  ``<wbr>`` tags. Elements nested more than 255 levels deep now raise a
+  ``ValueError`` instead. Note that ``wbr`` has to be added to ``empty``
+  if you allow it.
 
 2.8 (2026-11-26)
 ================
