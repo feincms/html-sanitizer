@@ -7,6 +7,8 @@ Next version
 
 - Fixed ``python -m html_sanitizer`` printing a bytes representation
   (``b'...'``) when reading from standard input.
+- Fixed adjacent void and embedded elements such as two ``<img>`` or
+  ``<iframe>`` elements being merged, which only kept the first one.
 
 2.8 (2026-11-26)
 ================

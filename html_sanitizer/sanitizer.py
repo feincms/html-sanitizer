@@ -203,6 +203,23 @@ DEFAULT_SETTINGS = {
 }
 
 
+# Void and embedded elements carry their content in attributes, merging two of
+# them would lose the second one. br and hr are interchangeable, merge those.
+# Older lxml versions do not list embed and wbr in empty_tags.
+UNMERGEABLE_TAGS = (defs.empty_tags - {"br", "hr"}) | {
+    "audio",
+    "canvas",
+    "embed",
+    "iframe",
+    "math",
+    "object",
+    "picture",
+    "svg",
+    "video",
+    "wbr",
+}
+
+
 # The tags lxml-html-clean's Cleaner kills (removes including their contents)
 # and removes (keeping their contents) depending on its flags
 CLEANER_TAGS = [
@@ -402,7 +419,7 @@ class Sanitizer:
         Merges whole runs of elements at once so that the work done is linear
         in the size of the document.
         """
-        mergeable = self.tags - self.separate
+        mergeable = self.tags - self.separate - UNMERGEABLE_TAGS
         stack = [doc]
         while stack:
             children = list(stack.pop())

@@ -380,6 +380,50 @@ class SanitizerTestCase(TestCase):
             ]
         )
 
+    def test_void_and_embedded_elements_not_merged(self):
+        sanitizer = Sanitizer(
+            {
+                "tags": {"img", "iframe", "video"},
+                "empty": {"img", "iframe", "video"},
+                "separate": set(),
+                "attributes": {"img": {"src"}, "iframe": {"src"}, "video": {"src"}},
+                "embedded_hosts": {"www.youtube.com"},
+            }
+        )
+        self.run_tests(
+            [
+                ('<img src="a"><img src="b">', '<img src="a"><img src="b">'),
+                ('<img src="a"> <img src="b">', '<img src="a"> <img src="b">'),
+                (
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://www.youtube.com/b"></iframe>'
+                    ),
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://www.youtube.com/b"></iframe>'
+                    ),
+                ),
+                (
+                    '<video src="a"></video><video src="b"></video>',
+                    '<video src="a"></video><video src="b"></video>',
+                ),
+                # The second element is still sanitized
+                (
+                    '<img src="a"><img src="b" onerror="alert(1)">',
+                    '<img src="a"><img src="b">',
+                ),
+                (
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://evil.example.com/"></iframe>'
+                    ),
+                    '<iframe src="https://www.youtube.com/a"></iframe>',
+                ),
+            ],
+            sanitizer=sanitizer,
+        )
+
     def test_keep_consecutive_br_tags(self):
         sanitizer = Sanitizer({"whitespace": set(), "separate": {"br"}})
         self.run_tests(
