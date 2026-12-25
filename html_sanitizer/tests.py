@@ -380,6 +380,112 @@ class SanitizerTestCase(TestCase):
             ]
         )
 
+    def test_void_and_embedded_elements_not_merged(self):
+        sanitizer = Sanitizer(
+            {
+                "tags": {"img", "iframe", "video"},
+                "empty": {"img", "iframe", "video"},
+                "separate": set(),
+                "attributes": {"img": {"src"}, "iframe": {"src"}, "video": {"src"}},
+                "embedded_hosts": {"www.youtube.com"},
+            }
+        )
+        self.run_tests(
+            [
+                ('<img src="a"><img src="b">', '<img src="a"><img src="b">'),
+                ('<img src="a"> <img src="b">', '<img src="a"> <img src="b">'),
+                (
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://www.youtube.com/b"></iframe>'
+                    ),
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://www.youtube.com/b"></iframe>'
+                    ),
+                ),
+                (
+                    '<video src="a"></video><video src="b"></video>',
+                    '<video src="a"></video><video src="b"></video>',
+                ),
+                # The second element is still sanitized
+                (
+                    '<img src="a"><img src="b" onerror="alert(1)">',
+                    '<img src="a"><img src="b">',
+                ),
+                (
+                    (
+                        '<iframe src="https://www.youtube.com/a"></iframe>'
+                        '<iframe src="https://evil.example.com/"></iframe>'
+                    ),
+                    '<iframe src="https://www.youtube.com/a"></iframe>',
+                ),
+            ],
+            sanitizer=sanitizer,
+        )
+
+    def test_stray_body_and_html_end_tags(self):
+        self.run_tests(
+            [
+                ("<p>a</p></body><p>b</p>", "<p>a</p><p>b</p>"),
+                ("<p>a</p></html><p>b</p>", "<p>a</p><p>b</p>"),
+                ("a</BODY >b</html\n>c", "abc"),
+                ("<html><body><p>a</p></body></html>", "<p>a</p>"),
+                ("<p>a</p></div></body>\n", "<p>a</p>"),
+                # Content following the end tags is still sanitized
+                (
+                    (
+                        '</body><script>alert(1)</script></html><p onclick="alert(2)">b</p>'
+                        '</body><a href="javascript:alert(3)">c</a><img src="x">'
+                    ),
+                    '<p>b</p><a href="#">c</a>',
+                ),
+            ]
+        )
+
+        # Renaming the end tags must not produce new markup
+        for html in (
+            "</</body>body><</html>script>alert(1)</script>",
+            "<</body>script>alert(1)<</html>/script>",
+            "<!--</body>--><script>alert(1)</script>",
+        ):
+            self.assertNotIn("<script", Sanitizer().sanitize(html))
+
+    def test_deeply_nested_elements(self):
+        self.run_tests(
+            [
+                (
+                    "<span>" * 255 + "deep" + "</span>" * 255 + "<p>after</p>",
+                    "deep<p>after</p>",
+                ),
+            ]
+        )
+
+        # Deeper nesting raises an exception instead of losing content
+        for html in ("<span>" * 256 + "deep", "<b>" * 100000 + "deep"):
+            with self.assertRaisesRegex(ValueError, "nested more than 255"):
+                Sanitizer().sanitize(html)
+
+    def test_many_wbr_tags(self):
+        self.run_tests([("a<wbr>b<WBR />" * 500 + "<p>c</p>", "ab" * 500 + "<p>c</p>")])
+
+    def test_large_documents(self):
+        large = "y" * 11_000_000
+        entries = [
+            (large + "<p>after</p>", large + "<p>after</p>"),
+            (
+                (
+                    f'<a title="{large}" onclick="alert(1)" href="javascript:alert(1)">x</a>'
+                    "<script>alert(1)</script><p>after</p>"
+                ),
+                f'<a title="{large}" href="#">x</a><p>after</p>',
+            ),
+            (f"<!--{large}--><p>after</p>", "<p>after</p>"),
+        ]
+        for before, after in entries:
+            # Not assertEqual, the failure message would be huge
+            self.assertTrue(Sanitizer().sanitize(before) == after)
+
     def test_keep_consecutive_br_tags(self):
         sanitizer = Sanitizer({"whitespace": set(), "separate": {"br"}})
         self.run_tests(

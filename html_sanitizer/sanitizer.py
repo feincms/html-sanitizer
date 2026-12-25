@@ -203,6 +203,23 @@ DEFAULT_SETTINGS = {
 }
 
 
+# Void and embedded elements carry their content in attributes, merging two of
+# them would lose the second one. br and hr are interchangeable, merge those.
+# Older lxml versions do not list embed and wbr in empty_tags.
+UNMERGEABLE_TAGS = (defs.empty_tags - {"br", "hr"}) | {
+    "audio",
+    "canvas",
+    "embed",
+    "iframe",
+    "math",
+    "object",
+    "picture",
+    "svg",
+    "video",
+    "wbr",
+}
+
+
 # The tags lxml-html-clean's Cleaner kills (removes including their contents)
 # and removes (keeping their contents) depending on its flags
 CLEANER_TAGS = [
@@ -218,6 +235,38 @@ CLEANER_TAGS = [
     ("forms", {"button", "input", "select", "textarea"}, {"form"}),
     ("annoying_tags", set(), {"blink", "marquee"}),
 ]
+
+
+# libxml2's default limit. Sanitizing takes time proportional to the nesting depth
+# for each element, so don't raise it.
+MAX_NESTING_DEPTH = 255
+
+
+class NestingDepthError(ValueError):
+    pass
+
+
+class NestingDepthGuard:
+    """
+    Parser target which aborts parsing as soon as elements are nested too deeply
+    """
+
+    def __init__(self):
+        # The html, body and wrapping div elements do not count
+        self.remaining = MAX_NESTING_DEPTH + 3
+
+    def start(self, tag, attrib):
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise NestingDepthError(
+                f"Elements are nested more than {MAX_NESTING_DEPTH} levels deep"
+            )
+
+    def end(self, tag):
+        self.remaining += 1
+
+    def close(self):
+        pass
 
 
 def coerce_to_set(value):
@@ -402,7 +451,7 @@ class Sanitizer:
         Merges whole runs of elements at once so that the work done is linear
         in the size of the document.
         """
-        mergeable = self.tags - self.separate
+        mergeable = self.tags - self.separate - UNMERGEABLE_TAGS
         stack = [doc]
         while stack:
             children = list(stack.pop())
@@ -473,10 +522,25 @@ class Sanitizer:
         else:
             html = unicodedata.normalize("NFKC", html)
 
+        # libxml2 drops everything following a stray </body> or </html>. Rename
+        # those end tags so that they are ignored.
+        html = re.sub(r"</(?=(?:body|html)[\s/>])", "</x-", html, flags=re.IGNORECASE)
+
+        # libxml2 does not know that wbr is a void element and nests everything
+        # following it inside
+        html = re.sub(r"<wbr\s*/?>", r"\g<0></wbr>", html, flags=re.IGNORECASE)
+
         html = "<div>%s</div>" % html
         try:
-            doc = lxml.html.fromstring(html)
+            # libxml2 silently truncates large documents unless huge_tree is
+            # set. That also lifts the nesting depth limit, so check it first.
+            guard = etree.HTMLParser(target=NestingDepthGuard(), huge_tree=True)
+            etree.fromstring(html, parser=guard)
+            parser = lxml.html.HTMLParser(huge_tree=True)
+            doc = lxml.html.fromstring(html, parser=parser)
             lxml.html.tostring(doc, encoding="utf-8")
+        except NestingDepthError:
+            raise
         except Exception:  # noqa: BLE001 -- we could and maybe should be more specific
             from lxml.html import soupparser  # noqa: PLC0415
 
@@ -635,7 +699,9 @@ class Sanitizer:
             host_whitelist=self.embedded_hosts,
         )
 
-        html = lxml.html.tostring(doc, encoding="unicode")
+        # Whitespace following the wrapping element (e.g. after an additional
+        # </div> in the input) would prevent removing its end tag below.
+        html = lxml.html.tostring(doc, encoding="unicode", with_tail=False)
 
         # add a space before the closing slash in empty tags
         html = re.sub(r"<([^/>]+)/>", r"<\1 />", html)
